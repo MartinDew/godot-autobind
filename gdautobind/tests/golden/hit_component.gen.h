@@ -11,7 +11,7 @@ protected:                             \
 	static void _bind_methods();       \
 private:
 
-#define GDAUTOBIND_stats_hit_component_h_22        \
+#define GDAUTOBIND_stats_hit_component_h_24        \
 public:                                            \
 	int get_hits() const { return hits; }          \
 	void set_hits(int p_value) { hits = p_value; } \

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <godot_cpp/classes/node.hpp>
 #include <hit_component.gen.h>
@@ -15,10 +15,12 @@ class AUTOBIND_TEST_API HitComponent : public Node {
 	GDAUTOCLASS(HitComponent, Node);
 
 public:
-	GDMETHOD()
+	GDMETHOD();
 	int hit(int amount);
 
+	void _enter_tree() override;
+
 private:
-	GDPROPERTY()
+	GDPROPERTY();
 	int hits = 0;
 };

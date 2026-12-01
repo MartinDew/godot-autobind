@@ -39,7 +39,7 @@ def duplicate_gen_names(rel_paths: list[str]) -> list[tuple[str, list[str]]]:
 
 
 def parse_file(path: str, root: str) -> Header:
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         text = f.read()
     rel = os.path.relpath(path, root)
     return parse_text(text, path, rel)
@@ -346,6 +346,8 @@ class _Parser:
             return
 
         mods = self.parse_modifiers(marker, args)
+        if self.peek_is(";"):
+            self.next()
         if kind == "GDPROPERTY":
             prop = self.parse_property(marker, mods, access, tuple(sorted({marker.line, open_line, close_line})))
             if prop.name in property_names:
@@ -534,7 +536,10 @@ class _Parser:
                 is_noexcept = True
                 if i + 1 < len(rest) and rest[i + 1].is_("("):
                     raise self.error(t.line, "conditional noexcept is not supported on GDMETHOD")
-            elif t.is_("override") or t.is_("final"):
+            elif t.is_("override"):
+                raise self.error(t.line, f"{name_tok.text}() overrides a virtual; godot-cpp already dispatches "
+                                         "engine virtuals through GDCLASS, so it must not also be bound with GDMETHOD")
+            elif t.is_("final"):
                 pass
             elif t.is_("=") and i + 1 < len(rest) and rest[i + 1].text in ("0", "default"):
                 i += 1
