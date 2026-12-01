@@ -1,0 +1,187 @@
+import pytest
+
+from gdautobind.emit import emit_header, emit_source
+from gdautobind.parser import parse_text
+from gdautobind.tokenizer import ParseError
+
+PRELUDE = '#include "gdautobind.hpp"\n#include "thing.gen.h"\n'
+
+
+def parse(body: str, prelude: str = PRELUDE):
+    return parse_text(prelude + body, "thing.h", "thing.h")
+
+
+def parse_error(body: str, prelude: str = PRELUDE) -> str:
+    with pytest.raises(ParseError) as info:
+        parse(body, prelude)
+    return str(info.value)
+
+
+def test_property_defaults_and_name_stripping():
+    header = parse("""
+class Thing : public godot::Node {
+    GDAUTOCLASS(Thing, godot::Node)
+    GDPROPERTY()
+    int m_health_ = 3;
+};
+""")
+    prop = header.classes[0].properties[0]
+    assert (prop.member, prop.name, prop.type) == ("m_health_", "health", "int")
+    assert prop.getter_name == "get_health" and prop.setter_name == "set_health"
+    assert prop.getter.access == "public" and prop.setter.access == "public"
+    assert prop.restore_access == "private"
+
+
+def test_property_modifiers():
+    header = parse("""
+struct Thing : godot::Node {
+    GDAUTOCLASS(Thing, godot::Node)
+protected:
+    GDPROPERTY(get = private, set = my_setter, hint = range, hint_string = "0,10", usage = storage | editor, name = "hp")
+    godot::Dictionary<int, int> value{};
+};
+""")
+    prop = header.classes[0].properties[0]
+    assert prop.type == "godot::Dictionary<int, int>"
+    assert prop.name == "hp"
+    assert prop.getter.access == "private"
+    assert prop.setter.function == "my_setter"
+    assert (prop.hint, prop.hint_string, prop.usage) == ("range", '"0,10"', "storage|editor")
+    assert prop.restore_access == "protected"
+
+
+def test_multiline_property_registers_every_line():
+    header = parse("""
+class Thing : public godot::Node {
+    GDAUTOCLASS(Thing, godot::Node)
+    GDPROPERTY(
+        hint = range)
+    int x;
+};
+""")
+    assert header.classes[0].properties[0].lines == (6, 7)
+    assert "#define GDAUTOBIND_thing_h_6" in emit_header(header)
+    assert "#define GDAUTOBIND_thing_h_7" in emit_header(header)
+
+
+def test_method_signature():
+    header = parse("""
+namespace a::b {
+class Thing : public godot::Node {
+    GDAUTOCLASS(Thing, godot::Node)
+public:
+    GDMETHOD()
+    [[nodiscard]] virtual godot::Ref<godot::Resource> make(const godot::String &p_name, int count = (1 + 2), godot::Vector2 at = godot::Vector2(1, 2)) const noexcept override;
+    GDMETHOD(name = "sum")
+    static int add(int a, int b = 2) { return a + b; }
+};
+}
+""")
+    cls = header.classes[0]
+    assert cls.qualified_name == "a::b::Thing"
+    make, add = cls.methods
+    assert make.return_type == "godot::Ref<godot::Resource>"
+    assert [(p.type, p.name, p.default) for p in make.params] == [
+        ("const godot::String &", "p_name", None),
+        ("int", "count", "(1+2)"),
+        ("godot::Vector2", "at", "godot::Vector2(1, 2)"),
+    ]
+    assert make.is_const and make.is_noexcept and not make.is_static
+    assert add.is_static and add.bound_name == "sum"
+    source = emit_source(header)
+    assert "void a::b::Thing::_bind_methods()" in source
+    assert 'bind_static_method(get_class_static(), ::godot::D_METHOD("sum", "a", "b"), static_cast<int (*)(int, int)>(&Thing::add), DEFVAL(2));' in source
+
+
+def test_unannotated_declarations_are_skipped():
+    header = parse("""
+class Thing : public godot::Node {
+    GDAUTOCLASS(Thing, godot::Node)
+    GDVIRTUAL1(_on_thing, int)
+    Thing() : a(1), b{2} {}
+    struct Inner { int z; } inner;
+    void helper() { if (a) { b = 3; } }
+    int a, b;
+public:
+    GDMETHOD()
+    void go();
+};
+""")
+    assert [m.name for m in header.classes[0].methods] == ["go"]
+
+
+def test_enum_signal_and_groups_keep_order():
+    header = parse("""
+class Thing : public godot::Node {
+    GDAUTOCLASS(Thing, godot::Node)
+public:
+    GDENUM(bitfield)
+    enum Flags { A = 1, B = 1 << 1, };
+    GDSIGNAL(hit, int amount, const godot::String &by);
+    GDGROUP("Stats", "stat_")
+    GDPROPERTY()
+    int stat_a;
+    GDSUBGROUP("Inner")
+    GDPROPERTY()
+    int stat_b;
+};
+""")
+    cls = header.classes[0]
+    assert cls.enums[0].values == ["A", "B"] and cls.enums[0].bitfield
+    assert [(p.type, p.name) for p in cls.signals[0].params] == [
+        ("int", "amount"),
+        ("const godot::String &", "by"),
+    ]
+    kinds = [type(i).__name__ for i in cls.property_items]
+    assert kinds == ["Group", "Property", "Group", "Property"]
+    source = emit_source(header)
+    assert "VARIANT_BITFIELD_CAST(Thing::Flags)" in source
+    assert 'property_info<godot::String>("by")' in source
+    assert source.index("add_property_group") < source.index('"stat_a"') < source.index("add_property_subgroup")
+
+
+@pytest.mark.parametrize(
+    "body, message",
+    [
+        ("GDMETHOD()\nvoid f(int);", "thing.h:6: parameter 1 of f() needs a name"),
+        ("GDMETHOD()\nvoid f(const godot::String &);", "parameter 1 of f() needs a name"),
+        ("GDPROPERTY()\nint a, b;", "declare it on its own line"),
+        ("GDPROPERTY()\nstatic int a;", "cannot annotate a static member"),
+        ("GDPROPERTY(get = none)\nint a;", "'get = none' is not allowed"),
+        ("GDPROPERTY(color = red)\nint a;", "unknown modifier 'color'"),
+        ("GDENUM()\nenum class E { A };", "unscoped enum"),
+        ("GDMETHOD()\ntemplate <typename T> void f(T v);", "template function"),
+        ("GDMETHOD()\nint x;", "must annotate a member function"),
+        ("GDPROPERTY()\nint get_x() const;", "must annotate a member variable"),
+        ("GDMETHOD()\nvoid f(int a = {});", "braced list"),
+        ("GDPROPERTY()\nint x;\nGDMETHOD()\nint get_x();", "clashes with a GDMETHOD"),
+        ("GDMETHOD()\nvoid f(int a);\nGDMETHOD()\nvoid f(float a);", "bound twice"),
+    ],
+)
+def test_errors(body, message):
+    src = "class Thing : public godot::Node {\n    GDAUTOCLASS(Thing, godot::Node)\n    " + body + "\n};\n"
+    with pytest.raises(ParseError) as info:
+        header = parse(src)
+        emit_source(header)
+    assert message in str(info.value)
+
+
+def test_marker_outside_autoclass():
+    assert "has no GDAUTOCLASS" in parse_error("class Thing { GDPROPERTY() int x; };")
+
+
+def test_missing_gen_include():
+    err = parse_error("class Thing : public godot::Node { GDAUTOCLASS(Thing, godot::Node) };", prelude="")
+    assert 'missing #include "thing.gen.h"' in err
+
+
+def test_gen_include_must_be_last():
+    err = parse_error(
+        "class Thing : public godot::Node { GDAUTOCLASS(Thing, godot::Node) };",
+        prelude='#include "thing.gen.h"\n#include <vector>\n',
+    )
+    assert "must be the last #include" in err
+
+
+def test_autoclass_name_mismatch():
+    assert "but the class is 'Thing'" in parse_error("class Thing : public godot::Node { GDAUTOCLASS(Other, godot::Node) };")

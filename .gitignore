@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.o
+*.os
+*.so
+*.dll
+*.dylib
+.sconsign.dblite
+.build.log
+.godot-cpp-build.log
+test_project/gen/
+test_project/demo/bin/
+test_project/demo/.godot/
+tools/
+.test.log

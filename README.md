@@ -1,0 +1,102 @@
+# gdautobind
+
+Unreal-style annotations for [godot-cpp](https://github.com/godotengine/godot-cpp). Mark members in the class body and a generator writes `_bind_methods()` and the accessors.
+
+```cpp
+#include <godot_cpp/classes/node.hpp>
+
+#include "gdautobind.hpp"
+#include "player.gen.h" // generated; must be the last #include
+
+class Player : public godot::Node {
+	GDAUTOCLASS(Player, godot::Node) // GDCLASS + the _bind_methods declaration
+
+public:
+	GDENUM()
+	enum Team { TEAM_RED, TEAM_BLUE };
+
+	GDSIGNAL(died, int killer_id)
+
+	GDMETHOD()
+	int damage(int amount, bool crit = false);
+
+private:
+	GDGROUP("Stats")
+	GDPROPERTY(hint = range, hint_string = "0,100,1")
+	int health = 100; // public get_health() / set_health() are generated here
+
+	GDPROPERTY(set = set_speed_clamped)
+	float speed = 5.0f;
+
+	GDPROPERTY(set = none)
+	Team team = TEAM_RED; // read-only
+};
+```
+
+For every header containing `GDAUTOCLASS`, the generator writes `gen/<header>.gen.h` and `gen/<header>.gen.cpp`. Compile the `.gen.cpp` files with the rest of the extension. Registering classes in `register_types.cpp` is still done by hand (`GDREGISTER_CLASS`).
+
+## Markers
+
+| Marker | Goes before | Modifiers |
+| --- | --- | --- |
+| `GDAUTOCLASS(Class, Base)` | top of the class body, replacing `GDCLASS` | – |
+| `GDPROPERTY(...)` | a member variable | `get`, `set`, `name`, `hint`, `hint_string`, `usage` |
+| `GDMETHOD(...)` | a member function (static ok) | `name = "bound_name"` |
+| `GDENUM(...)` | an unscoped `enum` | `bitfield` |
+| `GDSIGNAL(name, Type arg, ...)` | anywhere in the class | – |
+| `GDGROUP("Name"[, "prefix"])`, `GDSUBGROUP(...)` | the properties they group | – |
+
+`GDPROPERTY` modifiers:
+
+- **Accessors.** `get` / `set` each take one of the following:
+  - `public` (the default), `protected` or `private`: a `get_<name>` / `set_<name>` is generated with that access.
+  - Any other identifier: that existing member function is bound instead.
+  - `none` (`set` only): the property is read-only.
+- **Name.** The property name is the member name with a leading `m_` and a trailing `_` stripped. `name = "x"` overrides it.
+- **Hints.** `hint = range` means `PROPERTY_HINT_RANGE`; full constant names also work. `usage = storage | editor` replaces the default usage flags.
+- **Inferred info.** The type, the `Ref<T>` / `TypedArray<T>` / `Object*` hints and the enum class names come from godot-cpp's `GetTypeInfo<T>::get_class_info()`.
+
+`GDMETHOD` argument names and C++ default arguments become the `D_METHOD` names and `DEFVAL`s. Overloads need distinct `name`s.
+
+## Rules and limits
+
+- The `.gen.h` must be the **last** `#include` in the header. It sets `GDAUTOBIND_FILE_ID`, which `GDPROPERTY` combines with `__LINE__` to find its accessors. The same mechanism as Unreal's `CURRENT_FILE_ID` lets accessors use nested types declared earlier in the class.
+- The `VARIANT_ENUM_CAST` / `VARIANT_BITFIELD_CAST` for each `GDENUM` is emitted into the `.gen.cpp`. If another translation unit passes the enum through a Variant, declare the cast there yourself.
+- Not supported:
+  - `enum class` (godot-cpp can't convert scoped enums to Variant)
+  - templates
+  - vararg methods
+  - `GDVIRTUAL`
+  - braced default arguments (write `T()`)
+- Invalid annotations fail generation with `file:line: message`. They are never silently skipped.
+
+## Build integration (SCons)
+
+```python
+env = SConscript("godot-cpp/SConstruct", {"api_version": "4.7"})
+SConscript("path/to/gdautobind/scons.py", exports="env")
+sources = Glob("src/*.cpp") + env.GDAutobind("src", "gen")
+```
+
+`GDAutobind` adds `gen/`, `src/` and `gdautobind/include` to `CPPPATH`, and regenerates when an annotated header or the generator changes. Outputs are only rewritten when their content changes.
+
+Manual use: `PYTHONPATH=gdautobind python -m gdautobind --root src --out gen src/player.h`.
+
+## Tests
+
+```sh
+python -m venv .venv && .venv/bin/pip install scons pytest
+git submodule update --init
+GODOT=/path/to/godot-4.7+ test_project/run_tests.sh
+```
+
+`run_tests.sh` runs the following, in order:
+
+1. The generator unit and golden tests (`UPDATE_GOLDEN=1` refreshes the golden files).
+2. The test extension build against godot-cpp master.
+3. A check that private generated accessors really are private.
+4. `test_project/demo/test_autobind.gd` in a headless Godot, which checks ClassDB metadata and real calls.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

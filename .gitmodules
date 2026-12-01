@@ -1,0 +1,3 @@
+[submodule "test_project/godot-cpp"]
+	path = test_project/godot-cpp
+	url = https://github.com/godotengine/godot-cpp.git
