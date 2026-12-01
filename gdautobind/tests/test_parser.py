@@ -222,3 +222,31 @@ def test_duplicate_header_names_are_rejected(tmp_path, capsys):
     code = main(["--root", str(tmp_path), "--out", str(tmp_path / "gen"), str(tmp_path / "a/same.h"), str(tmp_path / "b/same.h")])
     assert code == 1
     assert "a/same.h and b/same.h would both generate same.gen.h" in capsys.readouterr().err
+
+
+def test_class_after_macro_call_without_semicolon_is_found():
+    header = parse("""
+VARIANT_ENUM_CAST(Something)
+class Thing : public godot::Node {
+    GDAUTOCLASS(Thing, godot::Node);
+};
+""")
+    assert [c.name for c in header.classes] == ["Thing"]
+    assert "#define GDAUTOBIND_BODY_Thing()" in emit_header(header)
+
+
+def test_empty_class_still_gets_its_body():
+    header = parse("class Thing : public godot::Node {\n    GDAUTOCLASS(Thing, godot::Node)\n};\n")
+    assert "#define GDAUTOBIND_BODY_Thing()" in emit_header(header)
+    assert "void Thing::_bind_methods() {" in emit_source(header)
+
+
+def test_unreadable_autoclass_is_an_error():
+    assert "thing.h:4: GDAUTOCLASS is not inside a class definition" in parse_error(
+        "void f() {\n    GDAUTOCLASS(Thing, godot::Node)\n}\n"
+    )
+
+
+def test_gen_header_includes_the_macro_header():
+    header = parse("class Thing : public godot::Node {\n    GDAUTOCLASS(Thing, godot::Node)\n};\n")
+    assert "#include <gdautobind.hpp>" in emit_header(header)

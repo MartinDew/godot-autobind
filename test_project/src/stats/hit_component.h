@@ -1,7 +1,6 @@
 #pragma once
 
 #include <godot_cpp/classes/node.hpp>
-#include <gdautobind.hpp>
 #include <hit_component.gen.h>
 
 using namespace godot;

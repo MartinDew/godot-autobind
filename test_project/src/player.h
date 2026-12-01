@@ -2,7 +2,6 @@
 
 #include <godot_cpp/classes/node.hpp>
 
-#include "gdautobind.hpp"
 #include "player.gen.h"
 
 class Player : public godot::Node {

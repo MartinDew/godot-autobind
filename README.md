@@ -5,8 +5,7 @@ Unreal-style annotations for [godot-cpp](https://github.com/godotengine/godot-cp
 ```cpp
 #include <godot_cpp/classes/node.hpp>
 
-#include "gdautobind.hpp"
-#include "player.gen.h" // generated; must be the last #include
+#include "player.gen.h" // generated; must be the last #include (it pulls in gdautobind.hpp)
 
 class Player : public godot::Node {
 	GDAUTOCLASS(Player, godot::Node) // GDCLASS + the _bind_methods declaration
@@ -68,7 +67,7 @@ For every header containing `GDAUTOCLASS`, the generator writes `gen/<header>.ge
   - vararg methods
   - `GDVIRTUAL`
   - braced default arguments (write `T()`)
-- Invalid annotations fail generation with `file:line: message`. They are never silently skipped.
+- Invalid annotations fail generation with `file:line: message`. They are never silently skipped; that includes a `GDAUTOCLASS` the parser could not attach to a class, so a `.gen.h` is never written without its class body.
 
 ## Build integration (SCons)
 
@@ -78,9 +77,11 @@ SConscript("path/to/gdautobind/scons.py", exports="env")
 sources = Glob("src/*.cpp") + env.GDAutobind("src", "gen")
 ```
 
-`GDAutobind` adds `gen/`, `src/` and `gdautobind/include` to `CPPPATH`, and regenerates when an annotated header or the generator changes. Outputs are only rewritten when their content changes.
+The second argument is where generated files go. It can be any relative (to the SConstruct) or absolute path, e.g. `env.GDAutobind("src", "build/generated")`; the directory is created as needed. The compiled `.gen.os` objects land next to the generated sources.
 
-Manual use: `PYTHONPATH=gdautobind python -m gdautobind --root src --out gen src/player.h`.
+`GDAutobind` adds the output directory, `src/` and `gdautobind/include` to `CPPPATH`, and regenerates when an annotated header or the generator changes. Outputs are only rewritten when their content changes.
+
+Manual use: `PYTHONPATH=gdautobind python -m gdautobind --root src --out gen src/player.h`. `--out` sets the output directory; add it to your include paths.
 
 ## Tests
 
