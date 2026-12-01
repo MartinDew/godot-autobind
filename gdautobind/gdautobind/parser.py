@@ -27,7 +27,15 @@ def file_id_for(rel_path: str) -> str:
 
 
 def gen_header_name(rel_path: str) -> str:
-    return os.path.splitext(rel_path.replace(os.sep, "/"))[0] + ".gen.h"
+    """Generated headers sit flat in the output dir, so `#include "x.gen.h"` works from any source subfolder."""
+    return os.path.splitext(os.path.basename(rel_path.replace(os.sep, "/")))[0] + ".gen.h"
+
+
+def duplicate_gen_names(rel_paths: list[str]) -> list[tuple[str, list[str]]]:
+    by_name: dict[str, list[str]] = {}
+    for rel in rel_paths:
+        by_name.setdefault(gen_header_name(rel), []).append(rel.replace(os.sep, "/"))
+    return [(name, paths) for name, paths in sorted(by_name.items()) if len(paths) > 1]
 
 
 def parse_file(path: str, root: str) -> Header:
@@ -597,11 +605,14 @@ class _Parser:
     # --- include check -------------------------------------------------------
 
     def check_gen_include(self) -> None:
-        expected = os.path.basename(gen_header_name(self.header.rel_path))
+        expected = gen_header_name(self.header.rel_path)
         includes = [(line, d) for line, d in self.directives if re.match(r"#\s*include\b", d)]
         first_class = self.header.classes[0].line
-        found = [(line, d) for line, d in includes if re.search(r'["<]([^">]*/)?' + re.escape(expected) + r'[">]', d)]
+        found = [(line, d) for line, d in includes if re.search(r'["<]' + re.escape(expected) + r'[">]', d)]
         if not found:
+            prefixed = [line for line, d in includes if re.search(r'["<][^">]*/' + re.escape(expected) + r'[">]', d)]
+            if prefixed:
+                raise self.error(prefixed[0], f'include it as "{expected}" without a folder: generated headers are written flat into the output dir')
             raise self.error(first_class, f'missing #include "{expected}" (it must be the last include)')
         line, _ = found[0]
         later = [l for l, _ in includes if l > line and l < first_class]

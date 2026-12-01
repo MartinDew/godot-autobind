@@ -87,6 +87,11 @@ func _init() -> void:
 	check(only.twice(21) == 42, "methods-only class")
 	only.free()
 
+	print("HitComponent (header in a subfolder)")
+	var hit: Node = ClassDB.instantiate(&"HitComponent")
+	check(hit.hit(2) == 2 and hit.hit(3) == 5 and hit.get("hits") == 5, "subfolder class methods and property")
+	hit.free()
+
 	if failures:
 		printerr("%d check(s) failed" % failures)
 	else:

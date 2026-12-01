@@ -185,3 +185,40 @@ def test_gen_include_must_be_last():
 
 def test_autoclass_name_mismatch():
     assert "but the class is 'Thing'" in parse_error("class Thing : public godot::Node { GDAUTOCLASS(Other, godot::Node) };")
+
+
+def test_subfolder_header_generates_flat_paths(tmp_path):
+    from gdautobind.__main__ import generate
+
+    src = tmp_path / "src"
+    (src / "stats").mkdir(parents=True)
+    header = src / "stats" / "hit.h"
+    header.write_text(
+        "#include <hit.gen.h>\nclass Hit : public godot::Node {\n    GDAUTOCLASS(Hit, godot::Node)\n};\n"
+    )
+    out = tmp_path / "gen"
+    generate(str(header), str(src), str(out))
+    assert sorted(p.name for p in out.iterdir()) == ["hit.gen.cpp", "hit.gen.h"]
+    assert '#include "stats/hit.h"' in (out / "hit.gen.cpp").read_text()
+    assert "#define GDAUTOBIND_FILE_ID stats_hit_h" in (out / "hit.gen.h").read_text()
+
+
+def test_folder_prefixed_gen_include_is_rejected():
+    with pytest.raises(ParseError) as info:
+        parse_text(
+            '#include "stats/hit.gen.h"\nclass Hit : public godot::Node { GDAUTOCLASS(Hit, godot::Node) };\n',
+            "src/stats/hit.h",
+            "stats/hit.h",
+        )
+    assert 'stats/hit.h:1: include it as "hit.gen.h" without a folder' in str(info.value)
+
+
+def test_duplicate_header_names_are_rejected(tmp_path, capsys):
+    from gdautobind.__main__ import main
+
+    for folder in ("a", "b"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "same.h").write_text("int x;\n")
+    code = main(["--root", str(tmp_path), "--out", str(tmp_path / "gen"), str(tmp_path / "a/same.h"), str(tmp_path / "b/same.h")])
+    assert code == 1
+    assert "a/same.h and b/same.h would both generate same.gen.h" in capsys.readouterr().err

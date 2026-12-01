@@ -10,7 +10,7 @@ import os
 import sys
 
 from .emit import emit_header, emit_source, gen_paths
-from .parser import parse_file
+from .parser import duplicate_gen_names, parse_file
 from .tokenizer import ParseError
 
 
@@ -45,6 +45,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("headers", nargs="+")
     args = ap.parse_args(argv)
+    duplicates = duplicate_gen_names([os.path.relpath(h, args.root) for h in args.headers])
+    for name, paths in duplicates:
+        print(f"error: {' and '.join(paths)} would both generate {name}; rename one", file=sys.stderr)
+    if duplicates:
+        return 1
     try:
         for path in args.headers:
             for written in generate(path, args.root, args.out):

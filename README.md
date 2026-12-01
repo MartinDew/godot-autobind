@@ -33,7 +33,7 @@ private:
 };
 ```
 
-For every header containing `GDAUTOCLASS`, the generator writes `gen/<header>.gen.h` and `gen/<header>.gen.cpp`. Compile the `.gen.cpp` files with the rest of the extension. Registering classes in `register_types.cpp` is still done by hand (`GDREGISTER_CLASS`).
+For every header containing `GDAUTOCLASS`, the generator writes `gen/<header>.gen.h` and `gen/<header>.gen.cpp`. Output is flat: `src/stats/hit_component.h` produces `gen/hit_component.gen.h`, so the include is always the bare name. Two annotated headers with the same file name in different folders are rejected. Compile the `.gen.cpp` files with the rest of the extension. Registering classes in `register_types.cpp` is still done by hand (`GDREGISTER_CLASS`).
 
 ## Markers
 

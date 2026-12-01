@@ -6,7 +6,7 @@ api_version = ARGUMENTS.get("api_version", "4.7")
 env = SConscript("godot-cpp/SConstruct", {"api_version": api_version})
 SConscript("../gdautobind/scons.py", exports="env")
 
-sources = Glob("src/*.cpp") + env.GDAutobind("src", "gen")
+sources = Glob("src/*.cpp") + Glob("src/*/*.cpp") + env.GDAutobind("src", "gen")
 
 library = env.SharedLibrary(
     os.path.join("demo", "bin", "libautobind_test{}{}".format(env["suffix"], env["SHLIBSUFFIX"])),

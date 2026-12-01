@@ -9,13 +9,13 @@ from gdautobind.__main__ import generate
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "..", "test_project", "src")
 GOLDEN = os.path.join(HERE, "golden")
-HEADERS = ["player.h", "kitchen_sink.h"]
+HEADERS = ["player.h", "kitchen_sink.h", "stats/hit_component.h"]
 
 
 @pytest.mark.parametrize("header", HEADERS)
 def test_golden(header, tmp_path):
     generate(os.path.join(SRC, header), SRC, str(tmp_path))
-    stem = os.path.splitext(header)[0]
+    stem = os.path.splitext(os.path.basename(header))[0]
     for suffix in (".gen.h", ".gen.cpp"):
         produced = (tmp_path / (stem + suffix)).read_text()
         golden_path = os.path.join(GOLDEN, stem + suffix)

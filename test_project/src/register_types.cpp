@@ -1,5 +1,6 @@
 #include "kitchen_sink.h"
 #include "player.h"
+#include "stats/hit_component.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/core/class_db.hpp>
@@ -15,6 +16,7 @@ static void initialize_autobind_test(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(Player);
 	GDREGISTER_CLASS(sink::KitchenSink);
 	GDREGISTER_CLASS(sink::MethodsOnly);
+	GDREGISTER_CLASS(HitComponent);
 }
 
 static void uninitialize_autobind_test(ModuleInitializationLevel p_level) {

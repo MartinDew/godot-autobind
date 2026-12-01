@@ -9,6 +9,7 @@ import os
 import sys
 
 from SCons.Scanner import ScannerBase
+from SCons.Errors import UserError
 from SCons.Script import Dir, Glob, Import
 
 _HERE = Dir(".").srcnode().abspath
@@ -37,9 +38,15 @@ def GDAutobind(env, src_dir, gen_dir):
     generator_files = Glob(os.path.join(_PACKAGE, "*.py"))
     env.AppendUnique(CPPPATH=[env.Dir(gen_dir), env.Dir(src_dir), env.Dir(os.path.join(_HERE, "include"))])
     sources = []
-    for header in _annotated_headers(src_abs):
-        rel = os.path.relpath(header, src_abs)
-        stem = os.path.splitext(rel)[0]
+    headers = _annotated_headers(src_abs)
+    by_stem = {}
+    for header in headers:
+        by_stem.setdefault(os.path.splitext(os.path.basename(header))[0], []).append(os.path.relpath(header, src_abs))
+    for stem, paths in sorted(by_stem.items()):
+        if len(paths) > 1:
+            raise UserError("gdautobind: {} would all generate {}.gen.h; rename one".format(", ".join(paths), stem))
+    for header in headers:
+        stem = os.path.splitext(os.path.basename(header))[0]
         targets = [os.path.join(gen_abs, stem + ".gen.h"), os.path.join(gen_abs, stem + ".gen.cpp")]
         action = '"{py}" -m gdautobind --root "{root}" --out "{out}" "$SOURCE"'.format(
             py=sys.executable, root=src_abs, out=gen_abs
