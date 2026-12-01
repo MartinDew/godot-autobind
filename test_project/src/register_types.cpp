@@ -1,3 +1,4 @@
+#include "hit_reactor.h"
 #include "kitchen_sink.h"
 #include "player.h"
 #include "stats/hit_component.h"
@@ -17,6 +18,8 @@ static void initialize_autobind_test(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(sink::KitchenSink);
 	GDREGISTER_CLASS(sink::MethodsOnly);
 	GDREGISTER_CLASS(HitComponent);
+	GDREGISTER_CLASS(HitReactor);
+	GDREGISTER_CLASS(LoudReactor);
 }
 
 static void uninitialize_autobind_test(ModuleInitializationLevel p_level) {

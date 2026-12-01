@@ -55,6 +55,15 @@ class Method:
     is_static: bool = False
     is_const: bool = False
     is_noexcept: bool = False
+    lines: tuple[int, ...] = ()  # lines GDMETHOD's __LINE__ can report
+    restore_access: str = "private"
+    is_virtual: bool = False
+    required: bool = False
+    native: str | None = None  # None, "hidden" or "exposed"
+
+    @property
+    def impl_name(self) -> str:
+        return f"{self.name}_impl"
 
 
 @dataclass

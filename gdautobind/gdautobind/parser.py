@@ -18,7 +18,8 @@ _FUNCTION_SPECIFIERS = {"virtual", "inline", "constexpr", "explicit", "_FORCE_IN
 _BODY_PRECEDERS = {")", "}", "const", "override", "final", "noexcept", "volatile"}
 
 PROPERTY_MODIFIERS = {"get", "set", "name", "hint", "hint_string", "usage"}
-METHOD_MODIFIERS = {"name"}
+METHOD_MODIFIERS = {"name", "virtual", "required", "native"}
+MAX_VIRTUAL_ARGS = 12
 ENUM_MODIFIERS = {"bitfield"}
 
 
@@ -157,6 +158,7 @@ class _Parser:
 
     def parse(self) -> None:
         self.claimed_autoclass_lines: set[int] = set()
+        self.expanding_lines: set[int] = set()
         self.parse_scope("", closing=False)
         for t in self.toks:
             if t.kind == "ident" and t.text == "GDAUTOCLASS" and t.line not in self.claimed_autoclass_lines:
@@ -307,6 +309,15 @@ class _Parser:
             for cls in self.header.classes:
                 if cls.name == decl.name:
                     raise self.error(decl.line, f"two GDAUTOCLASS classes named {decl.name} in one header")
+            enum_names = {e.name for e in decl.enums}
+            for method in decl.methods:
+                if not method.is_virtual:
+                    continue
+                for type_ in [method.return_type] + [p.type for p in method.params]:
+                    bare = type_.replace("const ", "").replace("&", "").strip()
+                    if bare in enum_names:
+                        raise self.error(method.line, f"virtual {method.name}() uses {bare}; GDENUM casts live in the "
+                                                      ".gen.cpp but virtual helpers compile in every includer, so use int")
             for prop in decl.properties:
                 for side, acc in (("get", prop.getter), ("set", prop.setter)):
                     if acc is not None and acc.function is None and acc.access is not None:
@@ -348,15 +359,21 @@ class _Parser:
         mods = self.parse_modifiers(marker, args)
         if self.peek_is(";"):
             self.next()
+        lines = tuple(sorted({marker.line, open_line, close_line}))
+        if kind in ("GDPROPERTY", "GDMETHOD"):
+            for line in lines:
+                if line in self.expanding_lines:
+                    raise self.error(marker.line, "GDPROPERTY/GDMETHOD markers must be on separate lines")
+            self.expanding_lines.update(lines)
         if kind == "GDPROPERTY":
-            prop = self.parse_property(marker, mods, access, tuple(sorted({marker.line, open_line, close_line})))
+            prop = self.parse_property(marker, mods, access, lines)
             if prop.name in property_names:
                 raise self.error(marker.line, f"property '{prop.name}' is declared twice")
             property_names.add(prop.name)
             decl.properties.append(prop)
             decl.property_items.append(prop)
         elif kind == "GDMETHOD":
-            method = self.parse_method(marker, mods)
+            method = self.parse_method(marker, mods, access, lines)
             if method.bound_name in method_names:
                 raise self.error(marker.line, f"method '{method.bound_name}' is bound twice (overloads need name = \"...\")")
             method_names.add(method.bound_name)
@@ -410,6 +427,7 @@ class _Parser:
         """Tokens of the declaration after a marker, up to `;` or a function body."""
         out: list[Token] = []
         depth = 0
+        self.last_declaration_had_body = False
         while True:
             t = self.peek()
             if t is None or (depth == 0 and t.is_("}")):
@@ -418,6 +436,7 @@ class _Parser:
                 self.pos += 1
                 return out
             if depth == 0 and t.is_("{") and out and out[-1].text in _BODY_PRECEDERS - {"}"}:
+                self.last_declaration_had_body = True
                 self.skip_balanced("{", "}")
                 if self.peek_is(";"):
                     self.pos += 1
@@ -484,8 +503,9 @@ class _Parser:
             return None
         return Accessor(function=value)
 
-    def parse_method(self, marker: Token, mods) -> Method:
+    def parse_method(self, marker: Token, mods, access: str, lines: tuple[int, ...]) -> Method:
         toks = self.read_declaration(marker)
+        had_body = self.last_declaration_had_body
         toks = strip_attributes(toks)
         paren = None
         angle = 0
@@ -548,10 +568,54 @@ class _Parser:
             i += 1
 
         bound = self.mod_string(marker, mods, "name") or name_tok.text
-        return Method(
+        method = Method(
             line=marker.line, name=name_tok.text, bound_name=bound, return_type=join(ret), params=params,
-            is_static=is_static, is_const=is_const, is_noexcept=is_noexcept,
+            is_static=is_static, is_const=is_const, is_noexcept=is_noexcept, lines=lines, restore_access=access,
         )
+        self.apply_virtual_modifiers(marker, mods, method, had_body)
+        return method
+
+    def apply_virtual_modifiers(self, marker: Token, mods, method: Method, had_body: bool) -> None:
+        for flag in ("virtual", "required"):
+            if flag in mods and mods[flag][0]:
+                raise self.error(mods[flag][1], f"GDMETHOD: '{flag}' takes no value")
+        native = None
+        if "native" in mods:
+            value, line = mods["native"]
+            if not value:
+                native = "hidden"
+            elif len(value) == 1 and value[0].is_("exposed"):
+                native = "exposed"
+            else:
+                raise self.error(line, "GDMETHOD: 'native' takes no value or 'native = exposed'")
+        if "virtual" not in mods:
+            for key in ("required", "native"):
+                if key in mods:
+                    raise self.error(mods[key][1], f"GDMETHOD: '{key}' only applies to 'virtual' methods")
+            return
+
+        what = f"virtual {method.name}()"
+        if "required" in mods and native is not None:
+            raise self.error(marker.line, f"{what} cannot be both 'required' and 'native'")
+        if method.is_static:
+            raise self.error(marker.line, f"{what} cannot be static")
+        if "name" in mods:
+            raise self.error(mods["name"][1], f"{what} is bound under its C++ name; 'name' is not supported")
+        if had_body:
+            hint = f"put the base behaviour in {method.impl_name}() with 'native'" if native is None else \
+                f"put the base behaviour in {method.impl_name}()"
+            raise self.error(marker.line, f"{what} must not have a body: the generator defines it ({hint})")
+        if len(method.params) > MAX_VIRTUAL_ARGS:
+            raise self.error(marker.line, f"{what} has more than {MAX_VIRTUAL_ARGS} parameters, godot-cpp's limit")
+        if "&" in method.return_type:
+            raise self.error(marker.line, f"{what} must return by value: script results are converted from a Variant")
+        for type_ in [method.return_type] + [p.type for p in method.params]:
+            # The preprocessor splits macro arguments on every comma outside parentheses, templates included.
+            if any(t.is_(",") for t in top_level(tokenize(type_, self.path).tokens)):
+                raise self.error(marker.line, f"{what}: '{type_}' contains a comma; use a typedef for it")
+        method.is_virtual = True
+        method.required = "required" in mods
+        method.native = native
 
     def split_params(self, marker: Token, toks: list[Token], allow_defaults: bool, what: str) -> list[Param]:
         if not toks or (len(toks) == 1 and toks[0].is_("void")):

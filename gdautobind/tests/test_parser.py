@@ -312,3 +312,58 @@ class Thing : public godot::Node {
 };
 """)
     assert "_enter_tree() overrides a virtual" in err
+
+
+VIRTUAL_CLASS = "class Thing : public godot::Node {\n    GDAUTOCLASS(Thing, godot::Node)\n%s\n};\n"
+
+
+def test_virtual_modifiers():
+    header = parse(VIRTUAL_CLASS % """
+    GDMETHOD(virtual)
+    int _a(int x) const;
+    GDMETHOD(virtual, native = exposed)
+    godot::String _b(const godot::String &s);
+    GDMETHOD(virtual, required)
+    void _c();
+""")
+    a, b, c = header.classes[0].methods
+    assert (a.is_virtual, a.native, a.required) == (True, None, False)
+    assert (b.native, c.required) == ("exposed", True)
+    gen_h = emit_header(header)
+    assert "GDVIRTUAL1RC(int, _a, int)" in gen_h
+    assert "GDVIRTUAL1R(godot::String, _b, const godot::String &)" in gen_h
+    assert "virtual godot::String _b_impl(const godot::String &s);" in gen_h
+    assert "GDVIRTUAL0_REQUIRED(_c)" in gen_h
+    assert "#include <godot_cpp/core/gdvirtual.gen.inc>" in gen_h
+    source = emit_source(header)
+    assert 'add_virtual_method(get_class_static(), _gdvirtual__a_get_method_info(), ::godot::snarray("x"));' in source
+    assert 'D_METHOD("_b_impl", "s")' in source
+    assert "auto Thing::_a(int x) const -> int {" in source
+    assert "return _b_impl(s);" in source
+
+
+def test_plain_methods_need_no_virtual_include():
+    header = parse(VIRTUAL_CLASS % "    GDMETHOD()\n    void f();")
+    assert "gdvirtual.gen.inc" not in emit_header(header)
+    assert "#define GDAUTOBIND_thing_h_5" in emit_header(header)
+
+
+@pytest.mark.parametrize(
+    "body, message",
+    [
+        ("GDMETHOD(virtual)\nint _a(int x) { return x; }", "must not have a body"),
+        ("GDMETHOD(virtual)\nstatic int _a(int x);", "cannot be static"),
+        ("GDMETHOD(virtual, name = \"b\")\nint _a(int x);", "'name' is not supported"),
+        ("GDMETHOD(virtual, required, native)\nint _a(int x);", "both 'required' and 'native'"),
+        ("GDMETHOD(native)\nint _a(int x);", "'native' only applies to 'virtual'"),
+        ("GDMETHOD(virtual, native = loud)\nint _a(int x);", "'native = exposed'"),
+        ("GDMETHOD(virtual)\nconst godot::String &_a();", "must return by value"),
+        ("GDMETHOD(virtual)\nvoid _a(godot::HashMap<int, int> m);", "contains a comma"),
+        ("GDENUM()\nenum E { A };\nGDMETHOD(virtual)\nvoid _a(E e);", "uses E"),
+        ("GDMETHOD() void f(); GDPROPERTY() int x;", "on separate lines"),
+    ],
+)
+def test_virtual_errors(body, message):
+    with pytest.raises(ParseError) as info:
+        emit_source(parse(VIRTUAL_CLASS % body))
+    assert message in str(info.value)

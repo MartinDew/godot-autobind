@@ -15,10 +15,11 @@
 	GDCLASS(m_class, m_inherits)          \
 	GDAUTOBIND_BODY_##m_class()
 
-// Expands to the accessors the generator wrote for the member declared below it.
+// Expand to what the generator wrote for the declaration below them: property accessors,
+// or a virtual's GDVIRTUAL declaration (empty for plain methods).
 #define GDPROPERTY(...) GDAUTOBIND_CAT(GDAUTOBIND_, GDAUTOBIND_FILE_ID, _, __LINE__)
+#define GDMETHOD(...) GDAUTOBIND_CAT(GDAUTOBIND_, GDAUTOBIND_FILE_ID, _, __LINE__)
 
-#define GDMETHOD(...)
 #define GDENUM(...)
 #define GDSIGNAL(...)
 #define GDGROUP(...)
