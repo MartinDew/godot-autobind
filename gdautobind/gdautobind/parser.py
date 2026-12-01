@@ -205,55 +205,67 @@ class _Parser:
         inner = "::".join(p for p in [qual, *parts] if p)
         self.parse_scope(inner, closing=True)
 
-    def class_definition_ahead(self) -> bool:
-        """True for `class Name [final] [: bases] {`; false for declarations and elaborated types."""
+    def class_head(self) -> tuple[int, int] | None:
+        """For `class [attrs/export macros] Name [final] [: bases] {`, the offsets of Name and `{`.
+
+        Export macros and `name(...)` groups such as __declspec(dllexport) or alignas(16) are skipped;
+        the class name is the last plain identifier before `final`, `:` or `{`.
+        """
         i = 1
-        t = self.peek(i)
-        while t is not None and t.is_("["):
-            depth = 0
-            while t is not None:
-                if t.is_("["):
-                    depth += 1
-                elif t.is_("]"):
-                    depth -= 1
-                    if depth == 0:
-                        break
-                i += 1
-                t = self.peek(i)
-            i += 1
+        name: int | None = None
+        while True:
             t = self.peek(i)
-        while t is not None and t.kind == "ident" and t.text not in ("final",):
-            i += 1
-            t = self.peek(i)
-            if t is not None and t.is_("::"):
+            if t is None:
+                return None
+            if t.is_("["):
+                i = self.skip_ahead(i, "[", "]")
+            elif t.kind == "ident" and self.peek_is("(", i + 1):
+                i = self.skip_ahead(i + 1, "(", ")")
+            elif t.is_("final"):
                 i += 1
-                t = self.peek(i)
-        if t is not None and t.is_("final"):
-            i += 1
-            t = self.peek(i)
-        if t is None:
-            return False
-        if t.is_("{"):
-            return True
-        if t.is_(":"):
-            while t is not None and not t.is_(";") and not t.is_("{"):
+            elif t.kind == "ident":
+                name = i
                 i += 1
-                t = self.peek(i)
-            return t is not None and t.is_("{")
-        return False
+                if self.peek_is("::", i):
+                    i += 1
+            elif t.is_("{"):
+                return (name, i) if name is not None else None
+            elif t.is_(":"):
+                while True:
+                    i += 1
+                    t = self.peek(i)
+                    if t is None or t.is_(";"):
+                        return None
+                    if t.is_("{"):
+                        return (name, i) if name is not None else None
+            else:
+                return None
+
+    def skip_ahead(self, i: int, open_: str, close: str) -> int:
+        """Offset just past the balanced group whose opener is at offset `i`."""
+        depth = 0
+        while True:
+            t = self.peek(i)
+            if t is None:
+                return i
+            if t.is_(open_):
+                depth += 1
+            elif t.is_(close):
+                depth -= 1
+                if depth == 0:
+                    return i + 1
+            i += 1
+
+    def class_definition_ahead(self) -> bool:
+        return self.class_head() is not None
 
     def parse_class(self, qual: str) -> None:
-        kind = self.next().text
-        while self.peek_is("["):
-            self.skip_balanced("[", "]")
-        name_tok = self.next()
-        while self.peek_is("::"):
-            self.next()
-            name_tok = self.next()
+        name_offset, brace_offset = self.class_head()
+        kind = self.peek().text
+        name_tok = self.peek(name_offset)
+        self.pos += brace_offset
         name = name_tok.text
         qualified = f"{qual}::{name}" if qual else name
-        while not self.peek_is("{"):
-            self.next()
         self.expect("{")
         access = "private" if kind == "class" else "public"
         decl: ClassDecl | None = None

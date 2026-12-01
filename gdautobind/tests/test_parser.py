@@ -250,3 +250,19 @@ def test_unreadable_autoclass_is_an_error():
 def test_gen_header_includes_the_macro_header():
     header = parse("class Thing : public godot::Node {\n    GDAUTOCLASS(Thing, godot::Node)\n};\n")
     assert "#include <gdautobind.hpp>" in emit_header(header)
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "class MYEXT_API Thing : public godot::Node {",
+        "class __declspec(dllexport) Thing : public godot::Node {",
+        'class __attribute__((visibility("default"))) Thing : public godot::Node {',
+        "class alignas(16) Thing : public godot::Node {",
+        "class [[nodiscard]] MYEXT_API Thing final : public godot::Node {",
+        "class Thing : public Component<Thing, int>, public IThing\r\n{",
+    ],
+)
+def test_class_heads_with_export_macros(head):
+    header = parse(head + "\n    GDAUTOCLASS(Thing, godot::Node);\n};\n")
+    assert [c.name for c in header.classes] == ["Thing"]

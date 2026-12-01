@@ -5,7 +5,13 @@
 
 using namespace godot;
 
-class HitComponent : public Node {
+#if defined(_WIN32)
+#define AUTOBIND_TEST_API __declspec(dllexport)
+#else
+#define AUTOBIND_TEST_API __attribute__((visibility("default")))
+#endif
+
+class AUTOBIND_TEST_API HitComponent : public Node {
 	GDAUTOCLASS(HitComponent, Node);
 
 public:
