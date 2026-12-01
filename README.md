@@ -61,6 +61,9 @@ For every header containing `GDAUTOCLASS`, the generator writes `gen/<header>.ge
 
 - The `.gen.h` must be the **last** `#include` in the header. It sets `GDAUTOBIND_FILE_ID`, which `GDPROPERTY` combines with `__LINE__` to find its accessors. The same mechanism as Unreal's `CURRENT_FILE_ID` lets accessors use nested types declared earlier in the class.
 - The `VARIANT_ENUM_CAST` / `VARIANT_BITFIELD_CAST` for each `GDENUM` is emitted into the `.gen.cpp`. If another translation unit passes the enum through a Variant, declare the cast there yourself.
+- A trailing `;` after any marker is optional (`GDMETHOD();` and `GDMETHOD()` are the same).
+- Don't put `GDMETHOD` on `override`s of engine virtuals such as `_enter_tree` or `_process`. godot-cpp already calls them through `GDCLASS`, and the generator rejects it.
+- Headers may be saved with a UTF-8 BOM and Windows line endings.
 - Not supported:
   - `enum class` (godot-cpp can't convert scoped enums to Variant)
   - templates

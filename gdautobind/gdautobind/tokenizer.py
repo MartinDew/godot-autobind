@@ -39,7 +39,7 @@ _STRING_PREFIX = re.compile(r"(?:u8|u|U|L)?(?=[\"'])")
 def tokenize(text: str, path: str) -> Lexed:
     tokens: list[Token] = []
     directives: list[tuple[int, str]] = []
-    i = 0
+    i = 1 if text.startswith("\ufeff") else 0
     line = 1
     n = len(text)
     at_line_start = True

@@ -71,7 +71,7 @@ class Thing : public godot::Node {
     GDAUTOCLASS(Thing, godot::Node)
 public:
     GDMETHOD()
-    [[nodiscard]] virtual godot::Ref<godot::Resource> make(const godot::String &p_name, int count = (1 + 2), godot::Vector2 at = godot::Vector2(1, 2)) const noexcept override;
+    [[nodiscard]] virtual godot::Ref<godot::Resource> make(const godot::String &p_name, int count = (1 + 2), godot::Vector2 at = godot::Vector2(1, 2)) const noexcept final;
     GDMETHOD(name = "sum")
     static int add(int a, int b = 2) { return a + b; }
 };
@@ -250,3 +250,65 @@ def test_unreadable_autoclass_is_an_error():
 def test_gen_header_includes_the_macro_header():
     header = parse("class Thing : public godot::Node {\n    GDAUTOCLASS(Thing, godot::Node)\n};\n")
     assert "#include <gdautobind.hpp>" in emit_header(header)
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "class MYEXT_API Thing : public godot::Node {",
+        "class __declspec(dllexport) Thing : public godot::Node {",
+        'class __attribute__((visibility("default"))) Thing : public godot::Node {',
+        "class alignas(16) Thing : public godot::Node {",
+        "class [[nodiscard]] MYEXT_API Thing final : public godot::Node {",
+        "class Thing : public Component<Thing, int>, public IThing\r\n{",
+    ],
+)
+def test_class_heads_with_export_macros(head):
+    header = parse(head + "\n    GDAUTOCLASS(Thing, godot::Node);\n};\n")
+    assert [c.name for c in header.classes] == ["Thing"]
+
+
+def test_users_hit_component_header_with_bom_and_semicolons(tmp_path):
+    from gdautobind.__main__ import generate
+
+    src = tmp_path / "src"
+    (src / "stats").mkdir(parents=True)
+    header = src / "stats" / "hit_component.h"
+    text = """#pragma once
+#include <godot_cpp/classes/node.hpp>
+
+#include <hit_component.gen.h>
+
+namespace godot {
+
+class HitComponent : public Node {
+        GDAUTOCLASS(HitComponent, Node);
+
+public:
+        GDMETHOD();
+        void hit(int amount);
+        GDPROPERTY();
+        int hits = 0;
+        void _enter_tree() override;
+};
+
+} //namespace godot
+"""
+    header.write_bytes(b"\xef\xbb\xbf" + text.replace("\n", "\r\n").encode())
+    out = tmp_path / "gen"
+    generate(str(header), str(src), str(out))
+    gen_h = (out / "hit_component.gen.h").read_text()
+    assert "#define GDAUTOBIND_BODY_HitComponent()" in gen_h
+    assert "#define GDAUTOBIND_stats_hit_component_h_14" in gen_h
+    assert 'D_METHOD("hit", "amount")' in (out / "hit_component.gen.cpp").read_text()
+
+
+def test_override_is_not_bindable():
+    err = parse_error("""
+class Thing : public godot::Node {
+    GDAUTOCLASS(Thing, godot::Node)
+    GDMETHOD()
+    void _enter_tree() override;
+};
+""")
+    assert "_enter_tree() overrides a virtual" in err

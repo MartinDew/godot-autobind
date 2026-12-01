@@ -92,6 +92,15 @@ func _init() -> void:
 	check(hit.hit(2) == 2 and hit.hit(3) == 5 and hit.get("hits") == 5, "subfolder class methods and property")
 	hit.free()
 
+
+# The root only joins the tree once the first frame runs, so tree-dependent checks wait for it.
+func _initialize() -> void:
+	var hit: Node = ClassDB.instantiate(&"HitComponent")
+	root.add_child(hit)
+	await process_frame
+	check(hit.get("hits") == 1, "unbound _enter_tree override still runs")
+	hit.queue_free()
+
 	if failures:
 		printerr("%d check(s) failed" % failures)
 	else:
