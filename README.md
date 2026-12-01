@@ -5,8 +5,7 @@ Unreal-style annotations for [godot-cpp](https://github.com/godotengine/godot-cp
 ```cpp
 #include <godot_cpp/classes/node.hpp>
 
-#include "gdautobind.hpp"
-#include "player.gen.h" // generated; must be the last #include
+#include "player.gen.h" // generated; must be the last #include (it pulls in gdautobind.hpp)
 
 class Player : public godot::Node {
 	GDAUTOCLASS(Player, godot::Node) // GDCLASS + the _bind_methods declaration
@@ -68,7 +67,7 @@ For every header containing `GDAUTOCLASS`, the generator writes `gen/<header>.ge
   - vararg methods
   - `GDVIRTUAL`
   - braced default arguments (write `T()`)
-- Invalid annotations fail generation with `file:line: message`. They are never silently skipped.
+- Invalid annotations fail generation with `file:line: message`. They are never silently skipped; that includes a `GDAUTOCLASS` the parser could not attach to a class, so a `.gen.h` is never written without its class body.
 
 ## Build integration (SCons)
 

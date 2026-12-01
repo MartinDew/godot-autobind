@@ -123,6 +123,9 @@ class _Parser:
                     return
                 if consumed and self.at_access_label():
                     return
+                if consumed and (t.is_("class") or t.is_("struct")) and prev is not None and not prev.is_("enum") \
+                        and self.class_definition_ahead():
+                    return
                 if t.is_("}"):
                     return
                 if t.is_(";"):
@@ -153,7 +156,12 @@ class _Parser:
     # --- scopes --------------------------------------------------------------
 
     def parse(self) -> None:
+        self.claimed_autoclass_lines: set[int] = set()
         self.parse_scope("", closing=False)
+        for t in self.toks:
+            if t.kind == "ident" and t.text == "GDAUTOCLASS" and t.line not in self.claimed_autoclass_lines:
+                raise self.error(t.line, "GDAUTOCLASS is not inside a class definition the generator could read "
+                                         "(a macro call missing its ';' before the class can cause this)")
         if self.header.classes:
             self.check_gen_include()
 
@@ -297,6 +305,7 @@ class _Parser:
 
     def parse_autoclass(self, name: str, qualified: str) -> ClassDecl:
         tok = self.next()
+        self.claimed_autoclass_lines.add(tok.line)
         args = split_top_level(self.skip_balanced("(", ")"))
         if len(args) != 2 or not args[0]:
             raise self.error(tok.line, "GDAUTOCLASS takes (Class, Base)")
