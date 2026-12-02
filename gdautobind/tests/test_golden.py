@@ -9,7 +9,7 @@ from gdautobind.__main__ import generate
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "..", "test_project", "src")
 GOLDEN = os.path.join(HERE, "golden")
-HEADERS = ["player.h", "kitchen_sink.h", "stats/hit_component.h"]
+HEADERS = ["player.h", "kitchen_sink.h", "stats/hit_component.h", "hit_reactor.h"]
 
 
 @pytest.mark.parametrize("header", HEADERS)

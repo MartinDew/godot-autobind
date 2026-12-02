@@ -87,6 +87,42 @@ func _init() -> void:
 	check(only.twice(21) == 42, "methods-only class")
 	only.free()
 
+	print("HitReactor (GDMETHOD(virtual))")
+	var flags_by_name := {}
+	for m in ClassDB.class_get_method_list(&"HitReactor", true):
+		flags_by_name[m.name] = m
+	check(flags_by_name.get("_on_hit", {}).get("flags", 0) == METHOD_FLAG_VIRTUAL | METHOD_FLAG_CONST, "const virtual registered")
+	check(flags_by_name.get("_on_hit", {}).get("args", []).map(func(a): return a.name) == ["amount", "crit"], "virtual argument names")
+	check(flags_by_name.get("_must_handle", {}).get("flags", 0) & METHOD_FLAG_VIRTUAL_REQUIRED != 0, "required virtual flagged")
+	check(ClassDB.class_has_method(&"HitReactor", &"_describe_impl") and not ClassDB.class_has_method(&"HitReactor", &"_on_hit_impl"), "only native = exposed binds the base")
+
+	var reactor: Node = ClassDB.instantiate(&"HitReactor")
+	check(reactor.apply(3, false) == 3 and reactor.apply(3, true) == 6, "native base runs without a script; plain virtual returns 0")
+	check(reactor.describe_via("p") == "p-native", "exposed native base")
+	reactor.notify_via(7)
+	check(reactor.get("last_code") == 7, "void native base runs")
+	var script := GDScript.new()
+	script.source_code = """extends HitReactor
+func _on_hit(amount: int, crit: bool) -> int:
+	return 100
+func _score(amount: int, crit: bool) -> int:
+	return 5
+func _describe(prefix: String) -> String:
+	return _describe_impl(prefix) + "+script"
+func _notify(code: int) -> void:
+	pass
+"""
+	check(script.reload() == OK, "override script compiles")
+	reactor.set_script(script)
+	check(reactor.apply(3, false) == 105, "script overrides win over the native base")
+	check(reactor.describe_via("p") == "p-native+script", "script calls the exposed native base")
+	reactor.notify_via(9)
+	check(reactor.get("last_code") == 7, "void override replaces the native base")
+	reactor.free()
+	var loud: Node = ClassDB.instantiate(&"LoudReactor")
+	check(loud.apply(3, true) == 30, "C++ subclass overrides the native base")
+	loud.free()
+
 	print("HitComponent (header in a subfolder)")
 	var hit: Node = ClassDB.instantiate(&"HitComponent")
 	check(hit.hit(2) == 2 and hit.hit(3) == 5 and hit.get("hits") == 5, "subfolder class methods and property")
